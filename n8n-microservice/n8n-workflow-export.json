@@ -1,0 +1,384 @@
+{
+  "name": "Python Microservice Integration",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "start-processing"
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "webhookId": "start-processing"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "correlation_id",
+              "value": "={{ $workflow.id }}-{{ $execution.id }}"
+            },
+            {
+              "name": "workflow_name",
+              "value": "{{ $workflow.name }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-metadata",
+      "name": "Set Metadata",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.MICROSERVICE_BASE_URL }}/webhook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.MICROSERVICE_API_KEY }}"
+            },
+            {
+              "name": "X-Correlation-Id",
+              "value": "={{ $node['Set Metadata'].json.correlation_id }}"
+            },
+            {
+              "name": "X-Idempotency-Key",
+              "value": "={{ $workflow.id }}-{{ $execution.id }}-{{ $runIndex }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawBody": "={\n  \"event_type\": \"{{ $json.event_type || 'n8n.data_processing' }}\",\n  \"payload\": {{ $json }},\n  \"callback_url\": \"{{ $node['Webhook Response'].context.webhookUrl }}\",\n  \"metadata\": {\n    \"workflow_id\": \"{{ $workflow.id }}\",\n    \"execution_id\": \"{{ $execution.id }}\",\n    \"correlation_id\": \"{{ $node['Set Metadata'].json.correlation_id }}\",\n    \"workflow_name\": \"{{ $node['Set Metadata'].json.workflow_name }}\"\n  }\n}"
+      },
+      "id": "send-to-microservice",
+      "name": "Send to Microservice",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [680, 300],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "success-condition",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "accepted",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-submission-status",
+      "name": "Check Submission Status",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "job_id",
+              "value": "={{ $json.job_id }}"
+            },
+            {
+              "name": "status",
+              "value": "submitted"
+            },
+            {
+              "name": "message",
+              "value": "Request submitted successfully for background processing"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-success-response",
+      "name": "Set Success Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [1120, 200]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "status",
+              "value": "error"
+            },
+            {
+              "name": "error_message",
+              "value": "={{ $json.error?.message || 'Failed to submit request' }}"
+            },
+            {
+              "name": "error_code",
+              "value": "={{ $json.error?.httpCode || 'UNKNOWN' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-error-response",
+      "name": "Set Error Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [1120, 400]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "processing-complete"
+      },
+      "id": "webhook-response",
+      "name": "Webhook Response",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 600],
+      "webhookId": "processing-complete"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "completed-condition",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "completed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-processing-status",
+      "name": "Check Processing Status",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [460, 600]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "job_id",
+              "value": "={{ $json.job_id }}"
+            },
+            {
+              "name": "final_status",
+              "value": "completed"
+            },
+            {
+              "name": "processing_result",
+              "value": "={{ JSON.stringify($json.result) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "process-success-result",
+      "name": "Process Success Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [680, 500]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "job_id",
+              "value": "={{ $json.job_id }}"
+            },
+            {
+              "name": "final_status",
+              "value": "failed"
+            },
+            {
+              "name": "error_details",
+              "value": "={{ $json.error || 'Processing failed' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "process-error-result",
+      "name": "Process Error Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [680, 700]
+    },
+    {
+      "parameters": {
+        "to": "admin@example.com",
+        "subject": "Processing Completed - {{ $json.job_id }}",
+        "text": "=Processing completed for job {{ $json.job_id }}.\n\nStatus: {{ $json.final_status }}\n\n{% if $json.final_status === 'completed' %}\nResult: {{ $json.processing_result }}\n{% else %}\nError: {{ $json.error_details }}\n{% endif %}\n\nCorrelation ID: {{ $json.correlation_id }}"
+      },
+      "id": "send-notification",
+      "name": "Send Notification",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [900, 600]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Metadata": {
+      "main": [
+        [
+          {
+            "node": "Send to Microservice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Microservice": {
+      "main": [
+        [
+          {
+            "node": "Check Submission Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Submission Status": {
+      "main": [
+        [
+          {
+            "node": "Set Success Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Response": {
+      "main": [
+        [
+          {
+            "node": "Check Processing Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Processing Status": {
+      "main": [
+        [
+          {
+            "node": "Process Success Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Process Error Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Success Result": {
+      "main": [
+        [
+          {
+            "node": "Send Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Error Result": {
+      "main": [
+        [
+          {
+            "node": "Send Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "id": "python-microservice-integration",
+  "tags": [
+    {
+      "createdAt": "2024-01-01T00:00:00.000Z",
+      "updatedAt": "2024-01-01T00:00:00.000Z",
+      "id": "microservice",
+      "name": "microservice"
+    },
+    {
+      "createdAt": "2024-01-01T00:00:00.000Z", 
+      "updatedAt": "2024-01-01T00:00:00.000Z",
+      "id": "python",
+      "name": "python"
+    }
+  ]
+}
